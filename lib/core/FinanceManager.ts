@@ -1,9 +1,9 @@
-import { Transaction, TransactionType, TransactionCategory } from '../models/Transaction';
+import { Transaction, TransactionType, TransactionCategory, TransactionJSON } from '../models/Transaction';
 
 export type SortCriteria = 'newest' | 'oldest' | 'highest' | 'lowest';
 export type HealthStatus = 'healthy' | 'moderate' | 'critical';
 
-interface TopSpendingCategory {
+export interface TopSpendingCategory {
   category: TransactionCategory;
   amount: number;
   percentage: number;
@@ -12,13 +12,12 @@ interface TopSpendingCategory {
 
 export class FinanceManager {
   private transactions: Transaction[] = [];
-  private storageKey = 'finance_transactions';
+  private readonly storageKey = 'finance_transactions';
 
   constructor() {
     this.loadFromStorage();
   }
 
-  // CRUD Operations
   addTransaction(
     type: TransactionType,
     category: TransactionCategory,
@@ -26,7 +25,10 @@ export class FinanceManager {
     description: string,
     date: Date
   ): Transaction {
-    const transaction = new Transaction(type, category, amount, description, date);
+    if (amount <= 0) throw new Error('Amount harus lebih dari 0');
+    if (!description.trim()) throw new Error('Deskripsi tidak boleh kosong');
+
+    const transaction = new Transaction(type, category, amount, description.trim(), date);
     this.transactions.push(transaction);
     this.saveToStorage();
     return transaction;
@@ -43,15 +45,15 @@ export class FinanceManager {
   }
 
   getTransactions(): Transaction[] {
-    return this.transactions;
+    return [...this.transactions];
   }
 
-  // Filtering & Sorting
-  getFilteredTransactions(type: 'all' | TransactionType): Transaction[] {
-    if (type === 'all') {
-      return this.transactions;
-    }
-    return this.transactions.filter((t) => t.type === type);
+  getFilteredTransactions(
+    transactions: Transaction[],
+    type: 'all' | TransactionType
+  ): Transaction[] {
+    if (type === 'all') return transactions;
+    return transactions.filter((t) => t.type === type);
   }
 
   getSortedTransactions(
@@ -76,16 +78,23 @@ export class FinanceManager {
     return sorted;
   }
 
-  // Monthly Filtering
   getTransactionsByMonth(month: number, year: number): Transaction[] {
     return this.transactions.filter((t) => {
-      const txMonth = t.date.getMonth() + 1;
-      const txYear = t.date.getFullYear();
-      return txMonth === month && txYear === year;
+      return t.date.getMonth() + 1 === month && t.date.getFullYear() === year;
     });
   }
 
-  // Summary Calculations
+  getProcessedTransactions(
+    month: number,
+    year: number,
+    filterType: 'all' | TransactionType,
+    sortCriteria: SortCriteria
+  ): Transaction[] {
+    const monthly = this.getTransactionsByMonth(month, year);
+    const filtered = this.getFilteredTransactions(monthly, filterType);
+    return this.getSortedTransactions(filtered, sortCriteria);
+  }
+
   calculateTotalIncome(transactions: Transaction[]): number {
     return transactions
       .filter((t) => t.type === 'income')
@@ -102,41 +111,23 @@ export class FinanceManager {
     return income - expense;
   }
 
-  // Financial Health Indicator
-  getFinancialHealthStatus(
-    balance: number,
-    totalIncome: number
-  ): HealthStatus {
-    if (totalIncome === 0) {
-      return balance >= 0 ? 'moderate' : 'critical';
-    }
-
+  getFinancialHealthStatus(balance: number, totalIncome: number): HealthStatus {
+    if (totalIncome === 0) return balance >= 0 ? 'moderate' : 'critical';
     const balancePercentage = (balance / totalIncome) * 100;
-
-    if (balancePercentage > 50) {
-      return 'healthy';
-    } else if (balancePercentage >= 0) {
-      return 'moderate';
-    } else {
-      return 'critical';
-    }
+    if (balancePercentage > 50) return 'healthy';
+    if (balancePercentage >= 0) return 'moderate';
+    return 'critical';
   }
 
-  // Category Analytics
-  getTopSpendingCategory(): TopSpendingCategory | null {
-    const expenseTransactions = this.transactions.filter(
-      (t) => t.type === 'expense'
-    );
+  getTopSpendingCategory(month: number, year: number): TopSpendingCategory | null {
+    const expenseTransactions = this.getTransactionsByMonth(month, year)
+      .filter((t) => t.type === 'expense');
 
-    if (expenseTransactions.length === 0) {
-      return null;
-    }
+    if (expenseTransactions.length === 0) return null;
 
     const categoryMap = new Map<TransactionCategory, number>();
-
     expenseTransactions.forEach((t) => {
-      const current = categoryMap.get(t.category) || 0;
-      categoryMap.set(t.category, current + t.amount);
+      categoryMap.set(t.category, (categoryMap.get(t.category) ?? 0) + t.amount);
     });
 
     let topCategory: TransactionCategory | null = null;
@@ -149,44 +140,35 @@ export class FinanceManager {
       }
     });
 
-    if (!topCategory) {
-      return null;
-    }
+    if (!topCategory) return null;
 
     const totalExpense = this.calculateTotalExpense(expenseTransactions);
     const percentage = (maxAmount / totalExpense) * 100;
-    const isHighSpending = percentage > 40;
 
     return {
       category: topCategory,
       amount: maxAmount,
       percentage: Math.round(percentage),
-      isHighSpending,
+      isHighSpending: percentage > 40,
     };
   }
 
-  // Persistence
   saveToStorage(): void {
-    if (typeof window !== 'undefined') {
-      const data = this.transactions.map((t) => t.toJSON());
-      localStorage.setItem(this.storageKey, JSON.stringify(data));
-    }
+    if (typeof window === 'undefined') return;
+    const data: TransactionJSON[] = this.transactions.map((t) => t.toJSON());
+    localStorage.setItem(this.storageKey, JSON.stringify(data));
   }
 
   loadFromStorage(): void {
-    if (typeof window !== 'undefined') {
-      const data = localStorage.getItem(this.storageKey);
-      if (data) {
-        try {
-          const parsed = JSON.parse(data);
-          this.transactions = parsed.map((item: any) =>
-            Transaction.fromJSON(item)
-          );
-        } catch (error) {
-          console.error('Error loading transactions from storage:', error);
-          this.transactions = [];
-        }
-      }
+    if (typeof window === 'undefined') return;
+    const raw = localStorage.getItem(this.storageKey);
+    if (!raw) return;
+    try {
+      const parsed: TransactionJSON[] = JSON.parse(raw);
+      this.transactions = parsed.map((item) => Transaction.fromJSON(item));
+    } catch (error) {
+      console.error('Gagal memuat data dari localStorage:', error);
+      this.transactions = [];
     }
   }
 
