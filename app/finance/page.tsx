@@ -12,6 +12,7 @@ import { ConfirmModal } from '@/components/finance/ConfirmModal';
 import { MonthSelector } from '@/components/finance/MonthSelector';
 import { Button } from '@/components/ui/button';
 import { Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 
 export default function FinancePage() {
   const managerRef = useRef<FinanceManager | null>(null);
@@ -20,46 +21,31 @@ export default function FinancePage() {
   const [sortCriteria, setSortCriteria] = useState<SortCriteria>('newest');
   const [month, setMonth] = useState(new Date().getMonth() + 1);
   const [year, setYear] = useState(new Date().getFullYear());
+  const [mounted, setMounted] = useState(false);
   const [confirmModal, setConfirmModal] = useState<{
     isOpen: boolean;
     type: 'delete-transaction' | 'clear-all';
     transactionId?: string;
-  }>({
-    isOpen: false,
-    type: 'delete-transaction',
-  });
+  }>({ isOpen: false, type: 'delete-transaction' });
 
-  // Initialize FinanceManager
   useEffect(() => {
     managerRef.current = new FinanceManager();
-    updateTransactions();
+    setMounted(true);
   }, []);
-
-  // Update transactions display when filters/sort/month changes
-  useEffect(() => {
-    updateTransactions();
-  }, [filterType, sortCriteria, month, year]);
 
   const updateTransactions = () => {
     if (!managerRef.current) return;
-
-    // Get transactions for selected month
-    const monthTransactions = managerRef.current.getTransactionsByMonth(month, year);
-
-    // Apply filter
-    const filtered = managerRef.current.getFilteredTransactions(filterType);
-    const monthFiltered = monthTransactions.filter((t) =>
-      filterType === 'all' ? true : t.type === filterType
+    const processed = managerRef.current.getProcessedTransactions(
+      month, year, filterType, sortCriteria
     );
-
-    // Apply sort
-    const sorted = managerRef.current.getSortedTransactions(
-      monthFiltered,
-      sortCriteria
-    );
-
-    setTransactions(sorted);
+    setTransactions(processed);
   };
+
+  useEffect(() => {
+    if (!mounted) return;
+    updateTransactions();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterType, sortCriteria, month, year, mounted]);
 
   const handleAddTransaction = (
     type: TransactionType,
@@ -74,11 +60,7 @@ export default function FinancePage() {
   };
 
   const handleDeleteTransaction = (id: string) => {
-    setConfirmModal({
-      isOpen: true,
-      type: 'delete-transaction',
-      transactionId: id,
-    });
+    setConfirmModal({ isOpen: true, type: 'delete-transaction', transactionId: id });
   };
 
   const confirmDeleteTransaction = () => {
@@ -86,13 +68,11 @@ export default function FinancePage() {
     managerRef.current.deleteTransaction(confirmModal.transactionId);
     updateTransactions();
     setConfirmModal({ isOpen: false, type: 'delete-transaction' });
+    toast.success('Transaksi dihapus');
   };
 
   const handleClearAll = () => {
-    setConfirmModal({
-      isOpen: true,
-      type: 'clear-all',
-    });
+    setConfirmModal({ isOpen: true, type: 'clear-all' });
   };
 
   const confirmClearAll = () => {
@@ -100,6 +80,7 @@ export default function FinancePage() {
     managerRef.current.clearAll();
     updateTransactions();
     setConfirmModal({ isOpen: false, type: 'clear-all' });
+    toast.success('Semua transaksi dihapus');
   };
 
   const handleMonthChange = (newMonth: number, newYear: number) => {
@@ -107,32 +88,18 @@ export default function FinancePage() {
     setYear(newYear);
   };
 
-  // Calculate summaries for current month
-  const totalIncome = managerRef.current
-    ? managerRef.current.calculateTotalIncome(
-        managerRef.current.getTransactionsByMonth(month, year)
-      )
-    : 0;
-
-  const totalExpense = managerRef.current
-    ? managerRef.current.calculateTotalExpense(
-        managerRef.current.getTransactionsByMonth(month, year)
-      )
-    : 0;
-
+  const monthTransactions = managerRef.current?.getTransactionsByMonth(month, year) ?? [];
+  const totalIncome = managerRef.current?.calculateTotalIncome(monthTransactions) ?? 0;
+  const totalExpense = managerRef.current?.calculateTotalExpense(monthTransactions) ?? 0;
   const balance = totalIncome - totalExpense;
-  const healthStatus = managerRef.current
-    ? managerRef.current.getFinancialHealthStatus(balance, totalIncome)
-    : 'moderate';
+  const healthStatus = managerRef.current?.getFinancialHealthStatus(balance, totalIncome) ?? 'moderate';
+  const topSpending = managerRef.current?.getTopSpendingCategory(month, year) ?? null;
 
-  const topSpending = managerRef.current
-    ? managerRef.current.getTopSpendingCategory()
-    : null;
+  if (!mounted) return null;
 
   return (
     <main className="min-h-screen bg-gradient-to-br from-background to-secondary/30">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
-        {/* Header Section */}
         <div className="mb-10 sm:mb-12">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
@@ -151,16 +118,9 @@ export default function FinancePage() {
           </div>
         </div>
 
-        {/* Main Content Grid */}
         <div className="space-y-8">
-          {/* Month Selector */}
-          <MonthSelector
-            month={month}
-            year={year}
-            onMonthChange={handleMonthChange}
-          />
+          <MonthSelector month={month} year={year} onMonthChange={handleMonthChange} />
 
-          {/* Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
             <SummaryCard
               totalIncome={totalIncome}
@@ -172,14 +132,10 @@ export default function FinancePage() {
             />
           </div>
 
-          {/* Form & Analytics Row */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Form */}
             <div className="lg:col-span-1">
               <TransactionForm onAddTransaction={handleAddTransaction} />
             </div>
-
-            {/* Analytics Card - Show only if there are expenses */}
             {topSpending && totalExpense > 0 && (
               <div className="lg:col-span-2">
                 <AnalyticsCard
@@ -192,7 +148,6 @@ export default function FinancePage() {
             )}
           </div>
 
-          {/* Transactions Section */}
           <div className="space-y-5">
             <div>
               <h2 className="text-2xl sm:text-3xl font-bold text-foreground mb-4">Transactions</h2>
@@ -203,8 +158,6 @@ export default function FinancePage() {
                 onSortChange={setSortCriteria}
               />
             </div>
-
-            {/* Transaction List */}
             <TransactionList
               transactions={transactions}
               onDeleteTransaction={handleDeleteTransaction}
@@ -213,24 +166,15 @@ export default function FinancePage() {
         </div>
       </div>
 
-      {/* Confirm Modal */}
       <ConfirmModal
         isOpen={confirmModal.isOpen}
-        title={
-          confirmModal.type === 'delete-transaction'
-            ? 'Delete Transaction'
-            : 'Clear All Transactions'
-        }
+        title={confirmModal.type === 'delete-transaction' ? 'Hapus Transaksi' : 'Hapus Semua Transaksi'}
         description={
           confirmModal.type === 'delete-transaction'
-            ? 'Are you sure you want to delete this transaction? This action cannot be undone.'
-            : 'Are you sure you want to delete all transactions? This action cannot be undone.'
+            ? 'Yakin ingin menghapus transaksi ini? Tindakan ini tidak bisa dibatalkan.'
+            : 'Yakin ingin menghapus semua transaksi? Tindakan ini tidak bisa dibatalkan.'
         }
-        onConfirm={
-          confirmModal.type === 'delete-transaction'
-            ? confirmDeleteTransaction
-            : confirmClearAll
-        }
+        onConfirm={confirmModal.type === 'delete-transaction' ? confirmDeleteTransaction : confirmClearAll}
         onCancel={() => setConfirmModal({ isOpen: false, type: 'delete-transaction' })}
         isDangerous
       />

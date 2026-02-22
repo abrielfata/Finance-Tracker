@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/select';
 import { Card } from '@/components/ui/card';
 import { TransactionType, TransactionCategory } from '@/lib/models/Transaction';
+import { toast } from 'sonner';
 
 const INCOME_CATEGORIES: TransactionCategory[] = [
   'salary',
@@ -31,6 +32,11 @@ const EXPENSE_CATEGORIES: TransactionCategory[] = [
   'other',
 ];
 
+interface FormErrors {
+  amount?: string;
+  description?: string;
+}
+
 interface TransactionFormProps {
   onAddTransaction: (
     type: TransactionType,
@@ -43,41 +49,53 @@ interface TransactionFormProps {
 
 export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
   const [type, setType] = useState<TransactionType>('expense');
-  const [category, setCategory] = useState<TransactionCategory>(
-    EXPENSE_CATEGORIES[0]
-  );
+  const [category, setCategory] = useState<TransactionCategory>(EXPENSE_CATEGORIES[0]);
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [errors, setErrors] = useState<FormErrors>({});
 
-  const categories =
-    type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  const categories = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
 
   const handleTypeChange = (newType: TransactionType) => {
     setType(newType);
     setCategory(newType === 'income' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0]);
+    setErrors({});
+  };
+
+  const validate = (): boolean => {
+    const newErrors: FormErrors = {};
+    if (!amount) {
+      newErrors.amount = 'Amount wajib diisi';
+    } else if (isNaN(parseFloat(amount)) || parseFloat(amount) <= 0) {
+      newErrors.amount = 'Amount harus lebih dari 0';
+    }
+    if (!description.trim()) {
+      newErrors.description = 'Deskripsi wajib diisi';
+    }
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!validate()) return;
 
-    if (!amount || !description) {
-      alert('Please fill in all fields');
-      return;
+    try {
+      onAddTransaction(type, category, parseFloat(amount), description, new Date(date));
+      toast.success('Transaksi berhasil ditambahkan', {
+        description: `${type === 'income' ? 'Pemasukan' : 'Pengeluaran'} Rp ${parseFloat(amount).toLocaleString('id-ID')} dicatat`,
+      });
+      setAmount('');
+      setDescription('');
+      setDate(new Date().toISOString().split('T')[0]);
+      setCategory(type === 'income' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0]);
+      setErrors({});
+    } catch (error) {
+      toast.error('Gagal menambahkan transaksi', {
+        description: error instanceof Error ? error.message : 'Terjadi kesalahan',
+      });
     }
-
-    const numAmount = parseFloat(amount);
-    if (isNaN(numAmount) || numAmount <= 0) {
-      alert('Please enter a valid amount');
-      return;
-    }
-
-    onAddTransaction(type, category, numAmount, description, new Date(date));
-
-    setAmount('');
-    setDescription('');
-    setDate(new Date().toISOString().split('T')[0]);
-    setCategory(type === 'income' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0]);
   };
 
   return (
@@ -86,15 +104,14 @@ export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
         <span className="text-primary">+</span> Add Transaction
       </h2>
       <form onSubmit={handleSubmit} className="space-y-5">
-        {/* Type Selection */}
         <div className="grid grid-cols-2 gap-3">
           <Button
             type="button"
             variant={type === 'income' ? 'default' : 'outline'}
             onClick={() => handleTypeChange('income')}
             className={`font-semibold transition-all ${
-              type === 'income' 
-                ? 'bg-green-600 hover:bg-green-700 text-white' 
+              type === 'income'
+                ? 'bg-green-600 hover:bg-green-700 text-white'
                 : 'border-green-500/30 text-green-700 hover:bg-green-50'
             }`}
           >
@@ -105,8 +122,8 @@ export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
             variant={type === 'expense' ? 'default' : 'outline'}
             onClick={() => handleTypeChange('expense')}
             className={`font-semibold transition-all ${
-              type === 'expense' 
-                ? 'bg-red-600 hover:bg-red-700 text-white' 
+              type === 'expense'
+                ? 'bg-red-600 hover:bg-red-700 text-white'
                 : 'border-red-500/30 text-red-700 hover:bg-red-50'
             }`}
           >
@@ -114,12 +131,14 @@ export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
           </Button>
         </div>
 
-        {/* Category Selection */}
         <div>
           <Label htmlFor="category" className="text-foreground text-sm font-semibold mb-2 block">
             Category
           </Label>
-          <Select value={category} onValueChange={(value) => setCategory(value as TransactionCategory)}>
+          <Select
+            value={category}
+            onValueChange={(value) => setCategory(value as TransactionCategory)}
+          >
             <SelectTrigger id="category" className="bg-input border-border text-foreground">
               <SelectValue />
             </SelectTrigger>
@@ -133,7 +152,6 @@ export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
           </Select>
         </div>
 
-        {/* Amount Input */}
         <div>
           <Label htmlFor="amount" className="text-foreground text-sm font-semibold mb-2 block">
             Amount (IDR)
@@ -143,15 +161,22 @@ export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
             type="number"
             placeholder="0"
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => {
+              setAmount(e.target.value);
+              if (errors.amount) setErrors((prev) => ({ ...prev, amount: undefined }));
+            }}
             step="1000"
             min="0"
-            className="bg-input border-border text-foreground focus:ring-primary"
+            className={`bg-input border-border text-foreground focus:ring-primary ${
+              errors.amount ? 'border-red-500' : ''
+            }`}
           />
-          <p className="text-xs text-muted-foreground mt-1">Enter amount in Indonesian Rupiah</p>
+          {errors.amount && (
+            <p className="text-red-500 text-xs mt-1">{errors.amount}</p>
+          )}
+          <p className="text-xs text-muted-foreground mt-1">Masukkan nominal dalam Rupiah</p>
         </div>
 
-        {/* Description Input */}
         <div>
           <Label htmlFor="description" className="text-foreground text-sm font-semibold mb-2 block">
             Description
@@ -161,12 +186,19 @@ export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
             type="text"
             placeholder="e.g., Grocery shopping"
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            className="bg-input border-border text-foreground focus:ring-primary"
+            onChange={(e) => {
+              setDescription(e.target.value);
+              if (errors.description) setErrors((prev) => ({ ...prev, description: undefined }));
+            }}
+            className={`bg-input border-border text-foreground focus:ring-primary ${
+              errors.description ? 'border-red-500' : ''
+            }`}
           />
+          {errors.description && (
+            <p className="text-red-500 text-xs mt-1">{errors.description}</p>
+          )}
         </div>
 
-        {/* Date Input */}
         <div>
           <Label htmlFor="date" className="text-foreground text-sm font-semibold mb-2 block">
             Date
@@ -180,7 +212,6 @@ export function TransactionForm({ onAddTransaction }: TransactionFormProps) {
           />
         </div>
 
-        {/* Submit Button */}
         <Button
           type="submit"
           className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold py-2 h-auto rounded-lg"

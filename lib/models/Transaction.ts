@@ -1,7 +1,7 @@
 export type TransactionType = 'income' | 'expense';
-export type TransactionCategory = 
-  | 'salary' 
-  | 'freelance' 
+export type TransactionCategory =
+  | 'salary'
+  | 'freelance'
   | 'investment'
   | 'food'
   | 'transport'
@@ -10,6 +10,15 @@ export type TransactionCategory =
   | 'shopping'
   | 'health'
   | 'other';
+
+export interface TransactionJSON {
+  id: string;
+  type: TransactionType;
+  category: TransactionCategory;
+  amount: number;
+  description: string;
+  date: string;
+}
 
 export class Transaction {
   id: string;
@@ -27,7 +36,7 @@ export class Transaction {
     date: Date,
     id?: string
   ) {
-    this.id = id || Date.now().toString();
+    this.id = id ?? this.generateId();
     this.type = type;
     this.category = category;
     this.amount = amount;
@@ -35,7 +44,11 @@ export class Transaction {
     this.date = date;
   }
 
-  toJSON() {
+  private generateId(): string {
+    return Date.now().toString(36) + Math.random().toString(36).substring(2, 9);
+  }
+
+  toJSON(): TransactionJSON {
     return {
       id: this.id,
       type: this.type,
@@ -46,7 +59,7 @@ export class Transaction {
     };
   }
 
-  static fromJSON(data: any): Transaction {
+  static fromJSON(data: TransactionJSON): Transaction {
     return new Transaction(
       data.type,
       data.category,
